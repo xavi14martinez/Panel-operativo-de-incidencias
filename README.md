@@ -1,26 +1,27 @@
-# Panel operativo de incidencias
 
-Panel pequeño para consultar incidencias, cambiar su estado con transiciones controladas y guardar un historial de cada cambio. Stack: PHP, Laravel, MySQL, Blade, Livewire y Tailwind.
+# Incident Management Dashboard
 
-La autenticación no forma parte de la aplicación. Quien opera escribe su nombre en la cabecera; se guarda en la sesión y firma los logs.
+A lightweight dashboard for browsing incidents, managing their status through controlled transitions, and keeping an audit log of every change. Built with PHP, Laravel, MySQL, Blade, Livewire, and Tailwind CSS.
 
-## Requisitos
+Authentication is not implemented. Operators enter their name in the header; it is stored in the session and used to identify log entries.
 
-- PHP 8.3 o superior
+## Requirements
+
+- PHP 8.3 or later
 - Composer 2
-- Node.js 20 o superior
+- Node.js 20 or later
 - MySQL 8
 
-## Base de datos local
+## Local database setup
 
-Con Homebrew:
+Using Homebrew:
 
 ```bash
 brew install mysql
 brew services start mysql
 ```
 
-Crear la base y un usuario de práctica. En una instalación local de Homebrew, `root` suele entrar sin contraseña:
+Create the database and a dedicated development user. On a standard local Homebrew installation, `root` can usually connect without a password:
 
 ```bash
 mysql -u root -e "CREATE DATABASE panel_incidencias CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
@@ -31,9 +32,9 @@ mysql -u root -e "GRANT ALL PRIVILEGES ON panel_incidencias.* TO 'panel'@'127.0.
 mysql -u root -e "FLUSH PRIVILEGES;"
 ```
 
-El usuario `panel` / `panel` es solo para este ejercicio. Está en `.env.example` y no es una credencial de producción.
+The `panel` / `panel` credentials are intended for this exercise only. They are included in `.env.example` and must not be used in production.
 
-## Instalación
+## Installation
 
 ```bash
 composer install
@@ -41,9 +42,9 @@ cp .env.example .env
 php artisan key:generate
 ```
 
-Revisa `.env` si tu MySQL no usa el usuario de arriba:
+Check your `.env` file if your MySQL configuration uses a different user:
 
-```
+```dotenv
 DB_CONNECTION=mysql
 DB_HOST=127.0.0.1
 DB_PORT=3306
@@ -52,7 +53,7 @@ DB_USERNAME=panel
 DB_PASSWORD=panel
 ```
 
-Migrar, cargar datos de ejemplo y compilar el frontend:
+Run the migrations, seed the database with sample data, and build the frontend:
 
 ```bash
 php artisan migrate:fresh --seed
@@ -60,58 +61,60 @@ npm install
 npm run build
 ```
 
-## Arranque
+## Running the application
 
 ```bash
 composer run dev
 ```
 
-Ese comando levanta `php artisan serve` y Vite. La aplicación queda en `http://127.0.0.1:8000`.
+This command starts both `php artisan serve` and Vite. The application will be available at `http://127.0.0.1:8000`.
 
-Si prefieres dos terminales:
+Alternatively, run them in separate terminals:
 
 ```bash
 php artisan serve
 npm run dev
 ```
 
-## Uso
+## Usage
 
-- El listado filtra por estado, prioridad y texto sin recargar la página. Los contadores también filtran al pulsarlos.
-- Crear una incidencia la deja en `abierta` y escribe un log.
-- Desde el detalle solo se ofrecen transiciones válidas. Bloquear o resolver pide confirmación.
-- Una incidencia `resuelta` solo vuelve a `abierta` con el formulario de reapertura y un motivo.
-- Los comentarios quedan en la incidencia y en `incident_logs`.
+- The incident list can be filtered by status, priority, and text without reloading the page. Summary counters are also interactive filters.
+- Creating an incident sets its initial status to `abierta` and creates an audit log entry.
+- The incident detail view only offers valid status transitions. Blocking or resolving an incident requires confirmation.
+- A `resuelta` incident can only be reopened through the dedicated reopening form, which requires a reason.
+- Comments are stored both on the incident and in `incident_logs`.
 
-No hay usuario de acceso: la autenticación no está implementada.
+There is no login system: authentication has not been implemented.
 
-## Diagnóstico de inconsistencias
+## Inconsistency diagnostics
 
-El seeder deja tres casos rotos a propósito, con el prefijo `[INCONSISTENCIA]` en el título:
+The seeder intentionally creates three inconsistent records. Their titles are prefixed with `[INCONSISTENCIA]`:
 
-1. Una incidencia `resuelta` sin log de resolución.
-2. Una incidencia cuyo estado no coincide con el `new_value` del último log de estado.
-3. Dos logs de cambio idénticos (misma acción, valores y fecha).
+1. An incident marked as `resuelta` with no resolution log.
+2. An incident whose current status does not match the `new_value` of its latest status log.
+3. Two identical status-change log entries (same action, values, and timestamp).
 
-Ver qué se detectaría, sin escribir:
+Run the diagnostic command without making any changes:
 
 ```bash
 php artisan incidents:diagnose
 ```
 
-Aplicar solo la corrección segura:
+Apply the safe correction only:
 
 ```bash
 php artisan incidents:diagnose --fix
 ```
 
-`--fix` inserta el log de resolución que falta (`action = status_changed`, `new_value = resuelta`, `user_name = sistema`, `metadata.source = backfill`). No cambia el estado.
+The `--fix` option inserts the missing resolution log (`action = status_changed`, `new_value = resuelta`, `user_name = sistema`, `metadata.source = backfill`). It does not modify the incident status.
 
-No se corrige el desajuste entre estado y último log: no hay forma de saber cuál de los dos es el bueno. No se borran los logs duplicados: borrarlos sería destructivo y tampoco está claro cuál sobra.
+The mismatch between an incident's status and its latest log is intentionally left unresolved: there is no reliable way to determine which value is correct.
 
-### Consultas
+Duplicate logs are not deleted either. Removing them would be destructive, and there is no reliable way to determine which entry should be kept.
 
-Resuelta sin log de cierre. Detecta el problema porque el estado dice `resuelta` pero ningún log `status_changed` o `reopened` deja `new_value = resuelta`. Un alta directa en resuelta no cuenta como cierre trazado.
+### SQL diagnostic queries
+
+**Resolved incidents without a resolution log.** This detects incidents whose status is `resuelta` but have no `status_changed` or `reopened` log setting `new_value = resuelta`. An incident created directly with that status does not count as a traced resolution.
 
 ```sql
 SELECT id, title, status
@@ -126,7 +129,7 @@ WHERE status = 'resuelta'
   );
 ```
 
-Estado distinto del último log que fija estado (`created`, `status_changed` o `reopened`). La subconsulta se queda con el log más reciente por fecha e id.
+**Incident status differs from its latest status-setting log.** The subquery selects the most recent log by timestamp and ID.
 
 ```sql
 SELECT i.id, i.title, i.status, l.new_value, l.id AS log_id
@@ -142,7 +145,7 @@ JOIN incident_logs l ON l.id = (
 WHERE l.new_value <> i.status;
 ```
 
-Log duplicado. Agrupa por los campos que deberían identificar un mismo cambio. `count(*) > 1` señala la copia, no un cambio distinto.
+**Duplicate log entries.** Groups entries by the fields that should identify the same change. A `count(*) > 1` indicates duplicate records rather than separate changes.
 
 ```sql
 SELECT incident_id, action, old_value, new_value, created_at, COUNT(*) AS copies
@@ -151,22 +154,22 @@ GROUP BY incident_id, action, old_value, new_value, created_at
 HAVING COUNT(*) > 1;
 ```
 
-## Decisiones
+## Design decisions
 
-- Estados: `abierta` → `en_revision` → `bloqueada` o `resuelta`. Desde `bloqueada` se vuelve a `en_revision`. `resuelta` solo pasa a `abierta` con reapertura explícita.
-- Esos valores viven en enums PHP (`App\Enums\IncidentStatus`, `IncidentPriority`, `IncidentLogAction`).
-- Cada alta, cambio de estado, reapertura y comentario corre en una transacción y escribe en `incident_logs` dentro de la misma transacción.
-- Una incidencia no resuelta con más de 7 días desde `created_at` se marca como vencida. Las bloqueadas se resaltan en ámbar.
-- Zona horaria de la aplicación: `Europe/Madrid`.
+- Status flow: `abierta` → `en_revision` → `bloqueada` or `resuelta`. A `bloqueada` incident can return to `en_revision`. A `resuelta` incident can only transition back to `abierta` through an explicit reopening action.
+- These values are defined in PHP enums (`App\Enums\IncidentStatus`, `IncidentPriority`, `IncidentLogAction`).
+- Incident creation, status changes, reopening, and comments are handled within database transactions. Their corresponding `incident_logs` entries are written in the same transaction.
+- An unresolved incident is marked as overdue when more than 7 days have passed since `created_at`. Blocked incidents are highlighted in amber.
+- Application timezone: `Europe/Madrid`.
 
-## Pruebas
+## Tests
 
 ```bash
 php artisan test
 ```
 
-Cubren las transiciones, la reapertura con motivo y el diagnóstico en simulación y con `--fix`.
+Tests cover status transitions, reopening with a required reason, and diagnostics in both dry-run and `--fix` modes.
 
-## Uso de IA
+## AI usage
 
-Está resumido en [ai-process/USO-DE-IA.md](ai-process/USO-DE-IA.md).
+The use of AI during development is documented in [ai-process/USO-DE-IA.md](ai-process/USO-DE-IA.md).
